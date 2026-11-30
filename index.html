@@ -122,23 +122,23 @@
       margin-bottom: 4px;
     }
     .clock-hm {
-      font-size: 3.6rem;
+      font-size: 2.85rem;
       font-weight: 700;
       letter-spacing: 0.04em;
-      line-height: 1.05;
+      line-height: 1;
       font-variant-numeric: tabular-nums;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     .clock-sec {
-      font-size: 1.25rem;
+      font-size: 1.1rem;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     .clock-date {
-      font-size: 0.85rem;
+      font-size: 0.96rem;
       color: var(--muted);
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
     .status-pill {
       display: inline-flex;
@@ -212,16 +212,82 @@
       border-color: #dde8e1;
       cursor: not-allowed;
     }
+    .punch-top-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: nowrap;
+      margin-bottom: 24px;
+    }
+    .mini-cal {
+      background: transparent;
+      border: none;
+      padding: 0;
+      width: 188px;
+      flex-shrink: 0;
+    }
+    .mini-cal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .mini-cal-nav {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 0 5px;
+      font-size: 0.85rem;
+      line-height: 1.2;
+      border-radius: 4px;
+    }
+    .mini-cal-nav:hover { background: #eceae3; color: var(--text); }
+    .mini-cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 2px;
+      text-align: center;
+    }
+    .mini-cal-dow {
+      font-size: 0.64rem;
+      color: var(--muted);
+      padding-bottom: 2px;
+    }
+    .mini-cal-dow.sun, .mini-cal-dow.sat { color: #dc2626; font-weight: 700; }
+    .mini-cal-day {
+      font-size: 0.72rem;
+      line-height: 20px;
+      height: 20px;
+      width: 20px;
+      margin: 1px auto;
+      border-radius: 50%;
+      font-variant-numeric: tabular-nums;
+      position: relative;
+      color: #8a867e;
+    }
+    .mini-cal-day.sun, .mini-cal-day.sat, .mini-cal-day.holiday {
+      color: #dc2626;
+      font-weight: 600;
+      background: #fef2f2;
+    }
+    .mini-cal-day.today {
+      background: var(--accent) !important;
+      color: #fff !important;
+      font-weight: 700;
+    }
 
     .manual-box {
-      border: 1px dashed var(--border);
-      border-radius: var(--radius);
-      padding: 12px 14px;
+      padding: 4px 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      margin-bottom: 20px;
+      margin-bottom: 16px;
       font-size: 0.85rem;
     }
     .divider {
@@ -473,13 +539,18 @@
       .header { margin-bottom: 10px; gap: 6px; }
       .card { padding: 14px 16px; margin-bottom: 10px; }
       .punch-layout { gap: 10px; }
-      .clock-hm { font-size: 2.3rem; }
-      .clock-sec { font-size: 0.95rem; }
-      .clock-date { font-size: 0.78rem; margin-bottom: 8px; }
+      .clock-hm { font-size: 2.1rem; }
+      .clock-sec { font-size: 0.9rem; }
+      .clock-date { font-size: 0.84rem; margin-bottom: 10px; }
+      .punch-top-row { gap: 8px; margin-bottom: 20px; }
+      .mini-cal { width: 158px; }
+      .mini-cal-head { font-size: 0.7rem; margin-bottom: 4px; }
+      .mini-cal-dow { font-size: 0.58rem; }
+      .mini-cal-day { font-size: 0.65rem; line-height: 17px; height: 17px; width: 17px; }
       .status-pill { padding: 2px 10px; font-size: 0.75rem; margin-bottom: 10px; }
       .punch-grid { gap: 8px; margin-bottom: 10px; }
       .btn-punch { padding: 10px 8px; font-size: 0.9rem; }
-      .manual-box { padding: 8px 10px; margin-bottom: 10px; font-size: 0.8rem; }
+      .manual-box { padding: 4px 0; margin-bottom: 10px; font-size: 0.8rem; }
       .divider { margin: 10px 0 8px; }
       .section-label { margin-bottom: 4px; }
       .today-log-text { font-size: 0.78rem; line-height: 1.45; }
@@ -542,15 +613,28 @@
     <div id="tab-punch" class="punch-layout">
       <!-- 左カラム -->
       <div class="card">
-        <div class="clock-display">
-          <span id="clock-hm" class="clock-hm">--:--</span>
-          <span id="clock-sec" class="clock-sec">:--</span>
-        </div>
-        <div id="clock-date" class="clock-date">----年--月--日（-）</div>
+        <div class="punch-top-row">
+          <div style="flex:1; min-width:0;">
+            <div class="clock-display">
+              <span id="clock-hm" class="clock-hm">--:--</span>
+              <span id="clock-sec" class="clock-sec">:--</span>
+            </div>
+            <div id="clock-date" class="clock-date">----年--月--日（-）</div>
 
-        <div class="status-pill">
-          <span id="status-dot" class="status-dot dot-gray"></span>
-          <span id="status-text">未出勤</span>
+            <div class="status-pill" style="margin-bottom:0;">
+              <span id="status-dot" class="status-dot dot-gray"></span>
+              <span id="status-text">未出勤</span>
+            </div>
+          </div>
+
+          <div class="mini-cal" aria-label="カレンダー">
+            <div class="mini-cal-head">
+              <button type="button" class="mini-cal-nav" onclick="shiftMiniCal(-1)" title="前月">‹</button>
+              <span id="mini-cal-title">----年--月</span>
+              <button type="button" class="mini-cal-nav" onclick="shiftMiniCal(1)" title="翌月">›</button>
+            </div>
+            <div id="mini-cal-grid" class="mini-cal-grid"></div>
+          </div>
         </div>
 
         <div class="punch-grid">
@@ -1181,6 +1265,7 @@
       return { label, isRed };
     }
 
+    let _lastAutoRefreshDate = '';
     function updateClock() {
       const now = new Date();
       const days = ['日', '月', '火', '水', '木', '金', '土'];
@@ -1198,6 +1283,13 @@
       const dateEl = document.getElementById('clock-date');
       dateEl.textContent = holiday ? `${y}年${m}月${d}日（${w}・${holiday}）` : `${y}年${m}月${d}日（${w}）`;
       dateEl.classList.toggle('holiday-text', dow === 0 || dow === 6 || Boolean(holiday));
+
+      // タブを開いたまま翌日・翌月になった場合、自動で当日データへ切り替える
+      const todayStr = `${y}-${('0' + m).slice(-2)}-${('0' + d).slice(-2)}`;
+      if (state.auth && state.today && todayStr !== state.today && _lastAutoRefreshDate !== todayStr) {
+        _lastAutoRefreshDate = todayStr;
+        performLogin(state.auth.id, state.auth.pin, true, true);
+      }
     }
 
     window.addEventListener('DOMContentLoaded', async () => {
@@ -1320,6 +1412,7 @@
         state.todayRecord = data.todayRecord;
         state.projects = data.projects;
         state.todayProjects = data.todayProjects;
+        state.lastProjects = data.lastProjects || [];
         state.monthHistory = data.monthHistory;
         state.leaveSummary = data.leaveSummary;
         state.standardHours = data.standardHours || 8;
@@ -1447,6 +1540,71 @@
       }
 
       updateProjectDiff();
+      renderMiniCal();
+    }
+
+    let miniCalYear = null;
+    let miniCalMonth = null;
+
+    function shiftMiniCal(delta) {
+      const now = new Date();
+      if (miniCalYear === null || miniCalMonth === null) {
+        miniCalYear = now.getFullYear();
+        miniCalMonth = now.getMonth() + 1;
+      }
+      const d = new Date(miniCalYear, miniCalMonth - 1 + delta, 1);
+      miniCalYear = d.getFullYear();
+      miniCalMonth = d.getMonth() + 1;
+      renderMiniCal();
+    }
+
+    function renderMiniCal() {
+      const titleEl = document.getElementById('mini-cal-title');
+      const gridEl = document.getElementById('mini-cal-grid');
+      if (!titleEl || !gridEl) return;
+
+      const now = new Date();
+      if (miniCalYear === null || miniCalMonth === null) {
+        miniCalYear = now.getFullYear();
+        miniCalMonth = now.getMonth() + 1;
+      }
+      const y = miniCalYear;
+      const m = miniCalMonth;
+      titleEl.textContent = `${y}年${m}月`;
+
+      const todayStr = state.today || `${now.getFullYear()}-${('0' + (now.getMonth() + 1)).slice(-2)}-${('0' + now.getDate()).slice(-2)}`;
+      const workedSet = new Set();
+      if (state.monthHistory && Array.isArray(state.monthHistory.records)) {
+        state.monthHistory.records.forEach(r => {
+          if (r.clockIn && r.date) workedSet.add(r.date);
+        });
+      }
+
+      const dows = ['日', '月', '火', '水', '木', '金', '土'];
+      let html = dows.map((label, idx) => {
+        const cls = idx === 0 ? ' sun' : (idx === 6 ? ' sat' : '');
+        return `<div class="mini-cal-dow${cls}">${label}</div>`;
+      }).join('');
+
+      const firstDow = new Date(y, m - 1, 1).getDay();
+      const lastDay = new Date(y, m, 0).getDate();
+      for (let i = 0; i < firstDow; i++) {
+        html += '<div></div>';
+      }
+      for (let day = 1; day <= lastDay; day++) {
+        const dow = new Date(y, m - 1, day).getDay();
+        const holiday = getJapaneseHolidayName(y, m, day);
+        const dateStr = `${y}-${('0' + m).slice(-2)}-${('0' + day).slice(-2)}`;
+        const classes = ['mini-cal-day'];
+        if (dow === 0) classes.push('sun');
+        if (dow === 6) classes.push('sat');
+        if (holiday) classes.push('holiday');
+        if (dateStr === todayStr) classes.push('today');
+        if (workedSet.has(dateStr)) classes.push('worked');
+        const titleAttr = holiday ? ` title="${escapeHtml(holiday)}"` : '';
+        html += `<div class="${classes.join(' ')}"${titleAttr}>${day}</div>`;
+      }
+      gridEl.innerHTML = html;
     }
 
     async function savePriorPaid() {
@@ -1588,13 +1746,35 @@
       return state.standardHours || 8;
     }
 
+    function getInheritedProjects() {
+      const activeNames = state.projects.map(p => p.name);
+      const filterValid = arr => (Array.isArray(arr) ? arr : [])
+        .filter(item => item && item.projectName && activeNames.includes(item.projectName) && Number(item.hours) > 0)
+        .map(item => ({ projectName: item.projectName, hours: Number(item.hours) }));
+
+      const fromServer = filterValid(state.lastProjects);
+      if (fromServer.length > 0) return fromServer;
+
+      try {
+        if (state.user && state.user.id) {
+          const saved = localStorage.getItem('kintai_last_projects_' + state.user.id);
+          if (saved) {
+            const fromLocal = filterValid(JSON.parse(saved));
+            if (fromLocal.length > 0) return fromLocal;
+          }
+        }
+      } catch (e) {}
+
+      return [{ projectName: getDefaultMainProject(), hours: getDefaultProjectHours() }];
+    }
+
     function renderProjectRows() {
       const container = document.getElementById('project-rows');
       container.innerHTML = '';
       state.projectsSaved = state.todayProjects.length > 0;
       const list = state.todayProjects.length > 0
         ? state.todayProjects
-        : [{ projectName: getDefaultMainProject(), hours: getDefaultProjectHours() }];
+        : getInheritedProjects();
       list.forEach(item => appendProjectRowEl(item.projectName, item.hours));
       updateProjectDiff();
     }
@@ -1689,13 +1869,29 @@
       const diffEl = document.getElementById('project-diff');
       const saveBtn = document.getElementById('btn-save-projects');
       if (!rec || !rec.clockIn) {
-        diffEl.textContent = '出勤すると実働時間との差が表示されます。';
+        diffEl.textContent = '出勤すると実働時間との過不足が表示されます。';
+        diffEl.style.color = 'var(--muted)';
         saveBtn.disabled = true;
         saveBtn.textContent = '保存';
       } else {
-        const workH = rec.workMinutes / 60;
-        const diff = (totalProj - workH).toFixed(2);
-        diffEl.textContent = `実働 ${workH.toFixed(2)} 時間との差: ${diff} 時間`;
+        if (!rec.clockOut && rec.workMinutes === 0) {
+          diffEl.textContent = '勤務中（退勤すると実働時間との過不足が表示されます）';
+          diffEl.style.color = 'var(--muted)';
+        } else {
+          const hm = minToHM(rec.workMinutes);
+          const diffMin = Math.round(totalProj * 60) - rec.workMinutes;
+          const fmtDiff = m => m >= 60 ? `${Math.floor(m / 60)}時間${m % 60 ? (m % 60) + '分' : ''}` : `${m}分`;
+          if (diffMin === 0) {
+            diffEl.textContent = `実働 ${hm} とぴったり一致しています ✓`;
+            diffEl.style.color = '#245c43';
+          } else if (diffMin > 0) {
+            diffEl.textContent = `実働 ${hm} に対して ＋${fmtDiff(diffMin)} 超過しています`;
+            diffEl.style.color = '#b9382c';
+          } else {
+            diffEl.textContent = `実働 ${hm} に対して あと ${fmtDiff(Math.abs(diffMin))} 不足しています`;
+            diffEl.style.color = '#8a5a19';
+          }
+        }
         if (state.projectsSaved) {
           saveBtn.disabled = true;
           saveBtn.textContent = '保存済み ✓';
@@ -1743,6 +1939,12 @@
       });
       const prevProjects = state.todayProjects ? JSON.parse(JSON.stringify(state.todayProjects)) : [];
       state.todayProjects = items.map(x => ({ projectName: x.projectName, hours: Number(x.hours) }));
+      state.lastProjects = state.todayProjects;
+      try {
+        if (state.user && state.user.id && state.todayProjects.length > 0) {
+          localStorage.setItem('kintai_last_projects_' + state.user.id, JSON.stringify(state.todayProjects));
+        }
+      } catch (e) {}
       state.projectsSaved = true;
       syncTodayProjectsToHistory(prevProjects, state.todayProjects);
       updateProjectDiff();
