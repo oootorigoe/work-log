@@ -1311,7 +1311,7 @@
     async function performLogin(id, pin, isAuto, isSilent) {
       try {
         const fn = isSilent ? callGasSilent : callGas;
-        const data = await fn('loginAndGetInitialData', id, pin, !isAuto);
+        const data = await fn('loginAndGetInitialData', id, pin, false);
         localStorage.setItem(STORAGE_KEY, JSON.stringify({ id, pin }));
         state.auth = { id, pin };
         state.user = data.user;
@@ -1520,8 +1520,16 @@
           }
           if (state.monthHistory && state.monthHistory.records) {
             const idx = state.monthHistory.records.findIndex(r => r.date === rec.date);
-            if (idx >= 0) state.monthHistory.records[idx] = rec;
-            else state.monthHistory.records.push(rec);
+            if (idx >= 0) {
+              rec.projectText = state.monthHistory.records[idx].projectText || '';
+              state.monthHistory.records[idx] = rec;
+            } else {
+              rec.projectText = (state.todayProjects || [])
+                .filter(p => p.projectName && Number(p.hours) > 0)
+                .map(p => `${p.projectName}: ${Number(Number(p.hours).toFixed(2))}h`)
+                .join(' / ');
+              state.monthHistory.records.push(rec);
+            }
             let days = 0, workMin = 0, overtimeMin = 0;
             state.monthHistory.records.forEach(r => {
               if (r.clockIn) days++;
@@ -1698,6 +1706,34 @@
       }
     }
 
+    function syncTodayProjectsToHistory(prevProjects, nextProjects) {
+      if (!state.monthHistory || !state.today || !state.today.startsWith(state.currentMonth)) return;
+      const validNext = (nextProjects || []).filter(p => p.projectName && Number(p.hours) > 0);
+      const text = validNext.map(p => `${p.projectName}: ${Number(Number(p.hours).toFixed(2))}h`).join(' / ');
+      if (Array.isArray(state.monthHistory.records)) {
+        const rec = state.monthHistory.records.find(r => r.date === state.today);
+        if (rec) rec.projectText = text;
+      }
+      if (Array.isArray(state.monthHistory.projectSummary)) {
+        const map = {};
+        state.monthHistory.projectSummary.forEach(p => {
+          map[p.projectName] = Number(p.hours) || 0;
+        });
+        (prevProjects || []).forEach(p => {
+          if (p.projectName && Number(p.hours) > 0) {
+            map[p.projectName] = (map[p.projectName] || 0) - Number(p.hours);
+          }
+        });
+        validNext.forEach(p => {
+          map[p.projectName] = (map[p.projectName] || 0) + Number(p.hours);
+        });
+        state.monthHistory.projectSummary = Object.keys(map)
+          .filter(name => map[name] > 0.001)
+          .map(name => ({ projectName: name, hours: Number(map[name].toFixed(2)) }))
+          .sort((a, b) => b.hours - a.hours);
+      }
+    }
+
     async function saveProjects() {
       const items = [];
       document.querySelectorAll('.project-row').forEach(row => {
@@ -1708,6 +1744,7 @@
       const prevProjects = state.todayProjects ? JSON.parse(JSON.stringify(state.todayProjects)) : [];
       state.todayProjects = items.map(x => ({ projectName: x.projectName, hours: Number(x.hours) }));
       state.projectsSaved = true;
+      syncTodayProjectsToHistory(prevProjects, state.todayProjects);
       updateProjectDiff();
       saveStateCache();
       toast('勤務実績を保存しました');
@@ -1716,6 +1753,7 @@
         state.todayProjects = await callGasSilent('saveDayProjects', state.auth.id, state.auth.pin, state.today, items);
         saveStateCache();
       } catch (e) {
+        syncTodayProjectsToHistory(state.todayProjects, prevProjects);
         state.todayProjects = prevProjects;
         state.projectsSaved = false;
         renderProjectRows();
