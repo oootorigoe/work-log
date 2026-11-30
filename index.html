@@ -1064,7 +1064,7 @@
     // ▼ Netlify等で公開する場合は、ここにGASのウェブアプリURL（.../exec）を貼り付けてください
     const API_URL = 'https://script.google.com/macros/s/AKfycbzTMPJS9bZ78_3gth0ByLdstD0-Q53HuxZwKymFI_lHaG2BJQQokT4Yq3xI03hr8anc/exec';
 
-    const STORAGE_KEY = 'kintai_gas_auth_prod_20261201';
+    const STORAGE_KEY = 'kintai_gas_auth_prod_20261201_v2';
     let state = {
       auth: null,
       user: null,
@@ -1245,6 +1245,9 @@
       ) {
         return '国民の休日';
       }
+      if (month === 12 && (day === 30 || day === 31)) {
+        return '年末休暇';
+      }
       return '';
     }
 
@@ -1296,11 +1299,13 @@
       updateClock();
       setInterval(updateClock, 1000);
 
-      // 旧バージョン（デモ期間中）のログイン情報を初回のみクリア
+      // 旧バージョンのログイン情報を初回のみクリア
       localStorage.removeItem('kintai_gas_auth_v1');
+      localStorage.removeItem('kintai_gas_auth_prod_20261201');
       const saved = localStorage.getItem(STORAGE_KEY);
       if (!saved) {
         localStorage.removeItem('kintai_state_cache_v1');
+        localStorage.removeItem('kintai_staff_list_cache_v1');
       }
       if (saved) {
         try {
