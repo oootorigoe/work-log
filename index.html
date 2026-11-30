@@ -609,6 +609,14 @@
             <div class="kv-row"><span class="kv-key">有給残</span><span id="leave-paid-rem" class="kv-val">10日</span></div>
             <div class="kv-row"><span class="kv-key">夏休み残</span><span id="leave-summer-rem" class="kv-val">3日</span></div>
           </div>
+          <div style="margin-top:12px; padding-top:10px; border-top:1px dashed var(--border);">
+            <div style="font-size:0.75rem; color:var(--muted); margin-bottom:6px;">11月までの有給取得日数</div>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <input type="number" step="0.5" min="0" max="40" id="prior-paid-input" class="form-control" style="padding:6px 8px; font-size:0.86rem;" placeholder="0">
+              <span style="font-size:0.82rem; color:var(--muted); white-space:nowrap;">日</span>
+              <button class="btn btn-outline btn-sm" style="white-space:nowrap;" onclick="savePriorPaid()">保存</button>
+            </div>
+          </div>
           <button class="text-link" onclick="openLeaveModal()">休暇を登録 →</button>
         </div>
       </div>
@@ -1431,9 +1439,29 @@
       if (state.leaveSummary) {
         document.getElementById('leave-paid-rem').textContent = `${state.leaveSummary.paidRemaining}日`;
         document.getElementById('leave-summer-rem').textContent = `${state.leaveSummary.summerRemaining}日`;
+        const priorEl = document.getElementById('prior-paid-input');
+        if (priorEl) {
+          const priorRec = (state.leaveSummary.records || []).find(r => r.type === '有給休暇' && r.memo === '11月までの取得分');
+          priorEl.value = priorRec ? priorRec.days : '';
+        }
       }
 
       updateProjectDiff();
+    }
+
+    async function savePriorPaid() {
+      const inputEl = document.getElementById('prior-paid-input');
+      const raw = inputEl ? inputEl.value.trim() : '';
+      const val = raw === '' ? 0 : Number(raw);
+      if (isNaN(val) || val < 0 || val > 40) {
+        toast('0〜40の日数を入力してください');
+        return;
+      }
+      state.leaveSummary = await callGas('savePriorPaidLeave', state.auth.id, state.auth.pin, val);
+      saveStateCache();
+      renderToday();
+      renderLeaveHistory();
+      toast('11月までの有給取得日数を反映しました');
     }
 
     function toggleManualTime() {
