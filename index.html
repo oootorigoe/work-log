@@ -580,8 +580,8 @@
         <select id="login-staff" class="form-control"></select>
       </div>
       <div class="form-group">
-        <label>PIN（4桁）</label>
-        <input id="login-pin" type="password" inputmode="numeric" maxlength="4" class="form-control" placeholder="例: 0000">
+        <label>PIN</label>
+        <input id="login-pin" type="password" inputmode="numeric" maxlength="12" class="form-control" placeholder="例: 0000">
       </div>
       <button id="login-btn" class="btn btn-primary" style="width: 100%; margin-top: 12px;" onclick="handleLogin()">ログイン</button>
     </div>
@@ -939,8 +939,8 @@
         <input type="text" id="staff-edit-name" class="form-control" placeholder="例: 山田 太郎">
       </div>
       <div class="form-group">
-        <label>PIN（4桁の数字）</label>
-        <input type="text" id="staff-edit-pin" maxlength="4" inputmode="numeric" class="form-control" placeholder="例: 1234">
+        <label>PIN（4〜12桁の数字）</label>
+        <input type="text" id="staff-edit-pin" maxlength="12" inputmode="numeric" class="form-control" placeholder="例: 1234">
       </div>
       <div class="row">
         <div class="col form-group">
