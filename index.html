@@ -729,6 +729,7 @@
           <table>
             <thead>
               <tr>
+                <th></th>
                 <th>日付</th>
                 <th>出勤</th>
                 <th>退勤</th>
@@ -736,7 +737,6 @@
                 <th>残業</th>
                 <th>プロジェクト工数</th>
                 <th>メモ</th>
-                <th></th>
               </tr>
             </thead>
             <tbody id="history-tbody"></tbody>
@@ -2031,6 +2031,21 @@
       }).join('');
     }
 
+    function openHistoryEdit(dateStr) {
+      const existing = (state.monthHistory && state.monthHistory.records || []).find(r => r.date === dateStr);
+      const rec = existing || {
+        staffId: state.user.id,
+        staffName: state.user.name,
+        date: dateStr,
+        clockIn: '',
+        clockOut: '',
+        break1Start: '',
+        break1End: '',
+        memo: '',
+      };
+      openEditModal(rec);
+    }
+
     function renderHistory() {
       const data = state.monthHistory;
       if (!data) return;
@@ -2041,21 +2056,54 @@
 
       const tbody = document.getElementById('history-tbody');
       tbody.innerHTML = '';
-      const indexed = data.records.map((r, idx) => ({ r, idx }));
-      indexed.sort((a, b) => (a.r.date > b.r.date ? 1 : -1));
-      indexed.forEach(({ r, idx }) => {
-        const dInfo = formatDateInfo(r.date);
+
+      const recMap = {};
+      (data.records || []).forEach(r => { recMap[r.date] = r; });
+
+      const leaveMap = {};
+      if (state.leaveSummary && Array.isArray(state.leaveSummary.records)) {
+        state.leaveSummary.records.forEach(l => {
+          if (l.date) leaveMap[l.date] = `${l.type}(${l.days}日)`;
+        });
+      }
+
+      const ym = document.getElementById('history-month').value || state.currentMonth;
+      const dates = [];
+      if (ym && /^\d{4}-\d{2}$/.test(ym)) {
+        const [y, m] = ym.split('-').map(Number);
+        const daysInMonth = new Date(y, m, 0).getDate();
+        let maxDay = (state.today && ym === state.today.slice(0, 7))
+          ? Math.min(daysInMonth, parseInt(state.today.slice(8, 10), 10))
+          : daysInMonth;
+        (data.records || []).forEach(r => {
+          if (r.date && r.date.startsWith(ym + '-')) {
+            const dNum = parseInt(r.date.slice(8, 10), 10);
+            if (dNum > maxDay) maxDay = dNum;
+          }
+        });
+        for (let day = 1; day <= maxDay; day++) {
+          dates.push(`${ym}-${('0' + day).slice(-2)}`);
+        }
+      } else {
+        Object.keys(recMap).sort().forEach(d => dates.push(d));
+      }
+
+      dates.forEach(dateStr => {
+        const r = recMap[dateStr];
+        const dInfo = formatDateInfo(dateStr);
         const tr = document.createElement('tr');
         if (dInfo.isRed) tr.className = 'row-holiday';
+        const memoText = r && r.memo ? r.memo : (leaveMap[dateStr] || '');
+        const mutedStyle = r ? '' : ' style="color:var(--muted);"';
         tr.innerHTML = `
+          <td><button class="btn btn-outline btn-sm" onclick="openHistoryEdit('${dateStr}')">修正</button></td>
           <td class="date-cell">${escapeHtml(dInfo.label)}</td>
-          <td>${r.clockIn || '-'}</td>
-          <td>${r.clockOut || '-'}</td>
-          <td>${minToHM(r.workMinutes)}</td>
-          <td>${minToHM(r.overtimeMinutes)}</td>
-          <td style="white-space:normal; min-width:160px; font-size:0.8rem;">${escapeHtml(r.projectText || '-')}</td>
-          <td>${escapeHtml(r.memo)}</td>
-          <td><button class="btn btn-outline btn-sm" onclick="openEditModal(state.monthHistory.records[${idx}])">修正</button></td>
+          <td${mutedStyle}>${(r && r.clockIn) || '-'}</td>
+          <td${mutedStyle}>${(r && r.clockOut) || '-'}</td>
+          <td${mutedStyle}>${r ? minToHM(r.workMinutes) : '0:00'}</td>
+          <td${mutedStyle}>${r ? minToHM(r.overtimeMinutes) : '0:00'}</td>
+          <td style="white-space:normal; min-width:160px; font-size:0.8rem;${r ? '' : ' color:var(--muted);'}">${escapeHtml((r && r.projectText) || '-')}</td>
+          <td${mutedStyle}>${escapeHtml(memoText)}</td>
         `;
         tbody.appendChild(tr);
       });
