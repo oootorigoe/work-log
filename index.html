@@ -896,6 +896,13 @@
         <label>メモ（遅刻・直行直帰など）</label>
         <input type="text" id="edit-memo" class="form-control" placeholder="例: 客先直行のため">
       </div>
+      <div class="form-group" style="padding-top:8px; border-top:1px dashed var(--border);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <label style="margin:0;">WORK LOG（プロジェクト別工数）</label>
+          <button type="button" class="text-link" style="margin:0; font-size:0.78rem;" onclick="addEditProjectRow()">＋ 行を追加</button>
+        </div>
+        <div id="edit-project-rows"></div>
+      </div>
       <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
         <button class="btn btn-outline" onclick="closeModal('edit-modal')">キャンセル</button>
         <button class="btn btn-primary" onclick="submitModalEdit()">保存</button>
@@ -1339,24 +1346,29 @@
       const cached = localStorage.getItem(cacheKey);
       if (cached) {
         try {
-          renderStaffOptions(JSON.parse(cached));
-          // 裏でサイレント更新（通信中オーバーレイを出さない）
-          if (API_URL && !API_URL.includes('ここに')) {
-            fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'getPublicStaffList', args: [] }) })
-              .then(r => r.json())
-              .then(j => {
-                if (j.ok && Array.isArray(j.data)) {
-                  localStorage.setItem(cacheKey, JSON.stringify(j.data));
-                  renderStaffOptions(j.data);
-                }
-              }).catch(() => {});
-            return;
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            renderStaffOptions(parsed);
+            // 裏でサイレント更新（通信中オーバーレイを出さない）
+            if (API_URL && !API_URL.includes('ここに')) {
+              fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'getPublicStaffList', args: [] }) })
+                .then(r => r.json())
+                .then(j => {
+                  if (j.ok && Array.isArray(j.data) && j.data.length > 0) {
+                    localStorage.setItem(cacheKey, JSON.stringify(j.data));
+                    renderStaffOptions(j.data);
+                  }
+                }).catch(() => {});
+              return;
+            }
           }
         } catch (e) {}
       }
       const list = await callGas('getPublicStaffList');
-      localStorage.setItem(cacheKey, JSON.stringify(list));
-      renderStaffOptions(list);
+      if (Array.isArray(list) && list.length > 0) {
+        localStorage.setItem(cacheKey, JSON.stringify(list));
+      }
+      renderStaffOptions(list || []);
     }
 
     async function handleLogin() {
@@ -1799,26 +1811,37 @@
       markProjectsDirty();
     }
 
-    function appendProjectRowEl(selectedName, hoursVal) {
-      const container = document.getElementById('project-rows');
+    function appendProjectRowEl(selectedName, hoursVal, containerId = 'project-rows', rowClass = 'proj-row project-row', onChangeFn = markProjectsDirty) {
+      const container = document.getElementById(containerId);
       const div = document.createElement('div');
-      div.className = 'proj-row project-row';
+      div.className = rowClass;
 
       const sel = document.createElement('select');
       sel.className = 'form-control proj-select';
       sel.style.flex = '1';
-      sel.onchange = markProjectsDirty;
+      if (onChangeFn) sel.onchange = onChangeFn;
       const emptyOpt = document.createElement('option');
       emptyOpt.value = '';
       emptyOpt.textContent = 'プロジェクトを選択';
       sel.appendChild(emptyOpt);
-      state.projects.forEach(p => {
+      let hasSelected = !selectedName;
+      (state.projects || []).forEach(p => {
         const opt = document.createElement('option');
         opt.value = p.name;
         opt.textContent = p.name;
-        if (p.name === selectedName) opt.selected = true;
+        if (p.name === selectedName) {
+          opt.selected = true;
+          hasSelected = true;
+        }
         sel.appendChild(opt);
       });
+      if (selectedName && !hasSelected) {
+        const extraP = document.createElement('option');
+        extraP.value = selectedName;
+        extraP.textContent = selectedName;
+        extraP.selected = true;
+        sel.appendChild(extraP);
+      }
 
       const inp = document.createElement('select');
       inp.className = 'form-control proj-hours';
@@ -1847,7 +1870,7 @@
         extraOpt.selected = true;
         inp.appendChild(extraOpt);
       }
-      inp.onchange = markProjectsDirty;
+      if (onChangeFn) inp.onchange = onChangeFn;
 
       const unit = document.createElement('span');
       unit.textContent = '時間';
@@ -1858,7 +1881,7 @@
       delBtn.className = 'btn btn-outline btn-sm';
       delBtn.textContent = '×';
       delBtn.style.padding = '7px 11px';
-      delBtn.onclick = () => { div.remove(); markProjectsDirty(); };
+      delBtn.onclick = () => { div.remove(); if (onChangeFn) onChangeFn(); };
 
       div.appendChild(sel);
       div.appendChild(inp);
@@ -2180,6 +2203,24 @@
       toast('休暇を取り消しました');
     }
 
+    function parseProjectTextToList(text) {
+      if (!text) return [];
+      const list = [];
+      String(text).split(' / ').forEach(part => {
+        const m = part.match(/^(.+):\s*([0-9.]+)h$/);
+        if (m) {
+          const name = m[1].trim();
+          const h = parseFloat(m[2]) || 0;
+          if (name && h > 0) list.push({ projectName: name, hours: h });
+        }
+      });
+      return list;
+    }
+
+    function addEditProjectRow(selectedName = '', hoursVal = '') {
+      appendProjectRowEl(selectedName, hoursVal, 'edit-project-rows', 'proj-row edit-project-row', null);
+    }
+
     function openEditModal(rec) {
       document.getElementById('edit-modal-title').textContent = `${rec.date} (${rec.staffName}) の修正`;
       document.getElementById('edit-staff-id').value = rec.staffId;
@@ -2189,10 +2230,30 @@
       document.getElementById('edit-b1s').value = rec.break1Start || '';
       document.getElementById('edit-b1e').value = rec.break1End || '';
       document.getElementById('edit-memo').value = rec.memo || '';
+
+      const editProjContainer = document.getElementById('edit-project-rows');
+      if (editProjContainer) {
+        editProjContainer.innerHTML = '';
+        let projList = Array.isArray(rec.projects) ? rec.projects : parseProjectTextToList(rec.projectText);
+        if (projList.length === 0 && state.user && rec.staffId === state.user.id && rec.date === state.today && Array.isArray(state.todayProjects) && state.todayProjects.length > 0) {
+          projList = state.todayProjects;
+        }
+        if (projList.length > 0) {
+          projList.forEach(p => addEditProjectRow(p.projectName, p.hours));
+        } else {
+          addEditProjectRow('', '');
+        }
+      }
       document.getElementById('edit-modal').classList.remove('hidden');
     }
 
     async function submitModalEdit() {
+      const projectItems = [];
+      document.querySelectorAll('#edit-project-rows .edit-project-row').forEach(row => {
+        const name = row.querySelector('.proj-select').value;
+        const hours = row.querySelector('.proj-hours').value;
+        if (name && hours) projectItems.push({ projectName: name, hours });
+      });
       const payload = {
         staffId: document.getElementById('edit-staff-id').value,
         date: document.getElementById('edit-date').value,
@@ -2201,6 +2262,7 @@
         break1Start: document.getElementById('edit-b1s').value,
         break1End: document.getElementById('edit-b1e').value,
         memo: document.getElementById('edit-memo').value,
+        projects: projectItems,
       };
       const updated = await callGas('saveAttendanceEdit', state.auth.id, state.auth.pin, payload);
       closeModal('edit-modal');
@@ -2208,8 +2270,10 @@
 
       if (payload.staffId === state.user.id && payload.date === state.today) {
         state.todayRecord = updated;
+        state.todayProjects = projectItems.map(x => ({ projectName: x.projectName, hours: Number(x.hours) }));
         state.monthHistory = await callGas('getMonthHistoryForUser', state.auth.id, state.auth.pin, state.currentMonth);
         renderToday();
+        renderProjectRows();
       }
       if (!document.getElementById('tab-history').classList.contains('hidden')) {
         await loadMonthHistory();
@@ -2229,6 +2293,7 @@
       const ym = document.getElementById('admin-month').value;
       const data = await callGas('getAdminDashboardData', state.auth.id, state.auth.pin, ym);
       state.adminData = data;
+      state.projects = (data.projects || []).filter(p => p.status === '稼働中');
       document.getElementById('ss-link').href = data.spreadsheetUrl;
       document.getElementById('admin-std-hours').value = data.standardHours;
 
