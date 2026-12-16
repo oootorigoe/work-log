@@ -902,6 +902,11 @@
           <button type="button" class="text-link" style="margin:0; font-size:0.78rem;" onclick="addEditProjectRow()">＋ 行を追加</button>
         </div>
         <div id="edit-project-rows"></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; gap:8px;">
+          <span id="edit-work-label" style="font-size:0.8rem; color:var(--muted);">実働 -</span>
+          <span id="edit-project-total-label" style="font-size:0.8rem; color:var(--muted);">合計 0 時間</span>
+        </div>
+        <div id="edit-project-diff" class="proj-note" style="margin-bottom:0;">出勤・退勤を入力すると実働時間との過不足が表示されます。</div>
       </div>
       <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
         <button class="btn btn-outline" onclick="closeModal('edit-modal')">キャンセル</button>
@@ -2218,8 +2223,70 @@
     }
 
     function addEditProjectRow(selectedName = '', hoursVal = '') {
-      appendProjectRowEl(selectedName, hoursVal, 'edit-project-rows', 'proj-row edit-project-row', null);
+      appendProjectRowEl(selectedName, hoursVal, 'edit-project-rows', 'proj-row edit-project-row', updateEditProjectDiff);
     }
+
+    // 修正モーダル：入力中の時刻から実働を計算（Code.gs の calcWorkMinutes と同じ規則）
+    function calcEditWorkMinutes() {
+      const v = id => document.getElementById(id).value;
+      const inM = timeToMin(v('edit-in'));
+      const outM = timeToMin(v('edit-out'));
+      if (inM === null || outM === null) return null;
+      let total = outM - inM;
+      if (total < 0) total += 24 * 60;
+      const b1s = timeToMin(v('edit-b1s'));
+      const b1e = timeToMin(v('edit-b1e'));
+      let breakMin = 0;
+      if (b1s !== null && b1e !== null) {
+        let d = b1e - b1s;
+        if (d < 0) d += 24 * 60;
+        breakMin += d;
+      }
+      // 休憩時刻が未入力の場合、6時間超の勤務は1時間の休憩を見込む
+      if (b1s === null && b1e === null && total > 360) breakMin = 60;
+      return { workMin: Math.max(0, total - breakMin), breakMin };
+    }
+
+    function updateEditProjectDiff() {
+      let totalProj = 0;
+      document.querySelectorAll('#edit-project-rows .proj-hours').forEach(inp => {
+        const n = parseFloat(inp.value);
+        if (!isNaN(n)) totalProj += n;
+      });
+      document.getElementById('edit-project-total-label').textContent = `合計 ${Number(totalProj.toFixed(2))} 時間`;
+
+      const workEl = document.getElementById('edit-work-label');
+      const diffEl = document.getElementById('edit-project-diff');
+      const calc = calcEditWorkMinutes();
+      if (!calc) {
+        workEl.textContent = '実働 -';
+        diffEl.textContent = '出勤・退勤を入力すると実働時間との過不足が表示されます。';
+        diffEl.style.color = 'var(--muted)';
+        return;
+      }
+      const hm = minToHM(calc.workMin);
+      workEl.textContent = `実働 ${hm}（休憩 ${minToHM(calc.breakMin)}）`;
+      const diffMin = Math.round(totalProj * 60) - calc.workMin;
+      const fmtDiff = m => m >= 60 ? `${Math.floor(m / 60)}時間${m % 60 ? (m % 60) + '分' : ''}` : `${m}分`;
+      if (diffMin === 0) {
+        diffEl.textContent = `実働 ${hm} とぴったり一致しています ✓`;
+        diffEl.style.color = '#245c43';
+      } else if (diffMin > 0) {
+        diffEl.textContent = `実働 ${hm} に対して ＋${fmtDiff(diffMin)} 超過しています`;
+        diffEl.style.color = '#b9382c';
+      } else {
+        diffEl.textContent = `実働 ${hm} に対して あと ${fmtDiff(Math.abs(diffMin))} 不足しています`;
+        diffEl.style.color = '#8a5a19';
+      }
+    }
+
+    ['edit-in', 'edit-out', 'edit-b1s', 'edit-b1e'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('input', updateEditProjectDiff);
+        el.addEventListener('change', updateEditProjectDiff);
+      }
+    });
 
     function openEditModal(rec) {
       document.getElementById('edit-modal-title').textContent = `${rec.date} (${rec.staffName}) の修正`;
@@ -2244,6 +2311,7 @@
           addEditProjectRow('', '');
         }
       }
+      updateEditProjectDiff();
       document.getElementById('edit-modal').classList.remove('hidden');
     }
 
