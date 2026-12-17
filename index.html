@@ -280,6 +280,22 @@
       color: #fff !important;
       font-weight: 700;
     }
+    .mini-cal-day.clickable { cursor: pointer; }
+    .mini-cal-day.clickable:hover { box-shadow: 0 0 0 1px var(--text) inset; }
+    .mini-cal-day.missing::after {
+      content: '未';
+      position: absolute;
+      top: -5px;
+      right: -6px;
+      font-size: 0.48rem;
+      line-height: 1;
+      font-weight: 700;
+      color: #b9382c;
+      background: #fff;
+      border-radius: 2px;
+      padding: 1px;
+      pointer-events: none;
+    }
 
     .manual-box {
       padding: 4px 0;
@@ -1303,6 +1319,7 @@
       const todayStr = `${y}-${('0' + m).slice(-2)}-${('0' + d).slice(-2)}`;
       if (state.auth && state.today && todayStr !== state.today && _lastAutoRefreshDate !== todayStr) {
         _lastAutoRefreshDate = todayStr;
+        Object.keys(miniCalCache).forEach(k => delete miniCalCache[k]);
         performLogin(state.auth.id, state.auth.pin, true, true);
       }
     }
@@ -1441,6 +1458,7 @@
         state.todayProjects = data.todayProjects;
         state.lastProjects = data.lastProjects || [];
         state.monthHistory = data.monthHistory;
+        state.monthHistoryYm = data.currentMonth || state.currentMonth;
         state.leaveSummary = data.leaveSummary;
         state.standardHours = data.standardHours || 8;
 
@@ -1585,6 +1603,63 @@
       renderMiniCal();
     }
 
+    // ミニカレンダー用：表示中の月の打刻記録（履歴タブの月切替に影響されないよう別にキャッシュ）
+    const miniCalCache = {};
+    const miniCalLoading = {};
+
+    function getMiniCalRecords(ym) {
+      if (miniCalCache[ym]) return miniCalCache[ym];
+      if (state.monthHistory && Array.isArray(state.monthHistory.records) &&
+          (state.monthHistory.records.some(r => r.date && r.date.startsWith(ym + '-')) || ym === state.currentMonth && state.monthHistory.records.length === 0)) {
+        return state.monthHistory.records.filter(r => r.date && r.date.startsWith(ym + '-'));
+      }
+      return null;
+    }
+
+    async function loadMiniCalMonth(ym, force) {
+      if (!state.auth || miniCalLoading[ym]) return;
+      if (!force && miniCalCache[ym]) return;
+      miniCalLoading[ym] = true;
+      try {
+        const data = await callGas('getMonthHistoryForUser', state.auth.id, state.auth.pin, ym);
+        miniCalCache[ym] = (data && data.records) || [];
+      } catch (e) {
+        miniCalCache[ym] = miniCalCache[ym] || [];
+      } finally {
+        miniCalLoading[ym] = false;
+      }
+      renderMiniCal();
+    }
+
+    async function openMiniCalEdit(dateStr) {
+      if (!state.user) return;
+      if (dateStr === state.today) {
+        openTodayEditModal();
+        return;
+      }
+      const ym = dateStr.slice(0, 7);
+      let records = getMiniCalRecords(ym);
+      if (records === null) {
+        await loadMiniCalMonth(ym, true);
+        records = getMiniCalRecords(ym) || [];
+      }
+      const existing = records.find(r => r.date === dateStr);
+      if (existing) {
+        openEditModal(Object.assign({ staffId: state.user.id, staffName: state.user.name }, existing));
+        return;
+      }
+      openEditModal({
+        staffId: state.user.id,
+        staffName: state.user.name,
+        date: dateStr,
+        clockIn: '',
+        clockOut: '',
+        break1Start: '',
+        break1End: '',
+        memo: '',
+      });
+    }
+
     function renderMiniCal() {
       const titleEl = document.getElementById('mini-cal-title');
       const gridEl = document.getElementById('mini-cal-grid');
@@ -1600,12 +1675,19 @@
       titleEl.textContent = `${y}年${m}月`;
 
       const todayStr = state.today || `${now.getFullYear()}-${('0' + (now.getMonth() + 1)).slice(-2)}-${('0' + now.getDate()).slice(-2)}`;
-      const workedSet = new Set();
-      if (state.monthHistory && Array.isArray(state.monthHistory.records)) {
-        state.monthHistory.records.forEach(r => {
-          if (r.clockIn && r.date) workedSet.add(r.date);
-        });
+      const ym = `${y}-${('0' + m).slice(-2)}`;
+      const monthRecords = getMiniCalRecords(ym);
+      if (monthRecords === null) loadMiniCalMonth(ym);
+      const recMap = {};
+      (monthRecords || []).forEach(r => { if (r.date) recMap[r.date] = r; });
+      const workedSet = new Set(Object.keys(recMap).filter(d => recMap[d].clockIn));
+      const leaveSet = new Set();
+      if (state.leaveSummary && Array.isArray(state.leaveSummary.records)) {
+        state.leaveSummary.records.forEach(l => { if (l.date) leaveSet.add(l.date); });
       }
+      // 「未」判定の開始日：その月で最初に打刻（または休暇）がある日以降のみ対象にする
+      const firstActive = Object.keys(recMap).filter(d => recMap[d].clockIn)
+        .concat([...leaveSet].filter(d => d.startsWith(ym + '-'))).sort()[0] || null;
 
       const dows = ['日', '月', '火', '水', '木', '金', '土'];
       let html = dows.map((label, idx) => {
@@ -1628,8 +1710,24 @@
         if (holiday) classes.push('holiday');
         if (dateStr === todayStr) classes.push('today');
         if (workedSet.has(dateStr)) classes.push('worked');
-        const titleAttr = holiday ? ` title="${escapeHtml(holiday)}"` : '';
-        html += `<div class="${classes.join(' ')}"${titleAttr}>${day}</div>`;
+        const titles = [];
+        if (holiday) titles.push(holiday);
+        if (dateStr <= todayStr) classes.push('clickable');
+        // 未入力判定：今日より前で、①出勤だけあって退勤がない日、②平日（祝日・休暇以外）で出勤記録がない日
+        if (dateStr < todayStr && firstActive && dateStr >= firstActive) {
+          const r = recMap[dateStr];
+          const isOff = dow === 0 || dow === 6 || !!holiday || leaveSet.has(dateStr);
+          const missingOut = r && r.clockIn && !r.clockOut;
+          const missingAll = !isOff && !(r && r.clockIn);
+          if (missingOut || missingAll) {
+            classes.push('missing');
+            titles.push(missingOut ? '退勤が未入力です' : '出退勤が未入力です');
+          }
+        }
+        if (dateStr <= todayStr) titles.push('クリックして修正');
+        const titleAttr = titles.length ? ` title="${escapeHtml(titles.join(' / '))}"` : '';
+        const clickAttr = dateStr <= todayStr ? ` onclick="openMiniCalEdit('${dateStr}')"` : '';
+        html += `<div class="${classes.join(' ')}"${titleAttr}${clickAttr}>${day}</div>`;
       }
       gridEl.innerHTML = html;
     }
@@ -2007,6 +2105,7 @@
       const ym = document.getElementById('history-month').value;
       if (!ym) return;
       state.monthHistory = await callGas('getMonthHistoryForUser', state.auth.id, state.auth.pin, ym);
+      state.monthHistoryYm = ym;
       renderHistory();
     }
 
@@ -2315,6 +2414,45 @@
       document.getElementById('edit-modal').classList.remove('hidden');
     }
 
+    // 修正の保存：先に画面へ反映し、サーバー保存と再取得は裏で行う（「通信中」で待たせない）
+    function monthHistoryYm() {
+      const recs = state.monthHistory && state.monthHistory.records;
+      if (recs && recs.length && recs[0].date) return recs[0].date.slice(0, 7);
+      return state.monthHistoryYm || state.currentMonth;
+    }
+
+    function recalcMonthSummaryLocal(data) {
+      const recs = data.records || [];
+      data.summary = {
+        days: recs.filter(r => r.clockIn).length,
+        workMin: recs.reduce((a, r) => a + (Number(r.workMinutes) || 0), 0),
+        overtimeMin: recs.reduce((a, r) => a + (Number(r.overtimeMinutes) || 0), 0),
+      };
+      delete data.projectSummary; // projectText から再集計させる
+    }
+
+    function applyRecordLocally(rec) {
+      const ym = rec.date.slice(0, 7);
+      const upsert = arr => {
+        const i = arr.findIndex(r => r.date === rec.date);
+        if (i >= 0) arr[i] = Object.assign({}, arr[i], rec); else { arr.push(rec); arr.sort((a, b) => a.date < b.date ? -1 : 1); }
+      };
+      if (state.monthHistory && Array.isArray(state.monthHistory.records) && monthHistoryYm() === ym) {
+        upsert(state.monthHistory.records);
+        recalcMonthSummaryLocal(state.monthHistory);
+      }
+      if (miniCalCache[ym]) upsert(miniCalCache[ym]);
+      if (rec.date === state.today) {
+        state.todayRecord = Object.assign({}, state.todayRecord || {}, rec);
+        state.todayProjects = (rec.projects || []).map(x => ({ projectName: x.projectName, hours: Number(x.hours) }));
+        state.projectsSaved = true;
+        renderToday();
+        renderProjectRows();
+      }
+      if (!document.getElementById('tab-history').classList.contains('hidden')) renderHistory();
+      renderMiniCal();
+    }
+
     async function submitModalEdit() {
       const projectItems = [];
       document.querySelectorAll('#edit-project-rows .edit-project-row').forEach(row => {
@@ -2332,26 +2470,73 @@
         memo: document.getElementById('edit-memo').value,
         projects: projectItems,
       };
-      const updated = await callGas('saveAttendanceEdit', state.auth.id, state.auth.pin, payload);
-      closeModal('edit-modal');
-      toast('修正を保存しました');
+      const isSelf = payload.staffId === state.user.id;
+      const ym = payload.date.slice(0, 7);
+      const titleText = document.getElementById('edit-modal-title').textContent;
 
-      if (payload.staffId === state.user.id && payload.date === state.today) {
-        state.todayRecord = updated;
-        state.todayProjects = projectItems.map(x => ({ projectName: x.projectName, hours: Number(x.hours) }));
-        state.monthHistory = await callGas('getMonthHistoryForUser', state.auth.id, state.auth.pin, state.currentMonth);
-        renderToday();
-        renderProjectRows();
+      // ① 手元で計算して即反映
+      const calc = calcEditWorkMinutes();
+      const validProjs = projectItems
+        .map(x => ({ projectName: x.projectName, hours: Number(x.hours) }))
+        .filter(x => x.projectName && x.hours > 0);
+      const localRec = {
+        date: payload.date,
+        staffId: payload.staffId,
+        clockIn: payload.clockIn,
+        clockOut: payload.clockOut,
+        break1Start: payload.break1Start,
+        break1End: payload.break1End,
+        break2Start: '',
+        break2End: '',
+        workMinutes: calc ? calc.workMin : 0,
+        overtimeMinutes: calc ? Math.max(0, calc.workMin - (state.standardHours || 8) * 60) : 0,
+        manualFlag: '修正',
+        memo: payload.memo,
+        projects: validProjs,
+        projectText: validProjs.map(p => `${p.projectName}: ${Number(p.hours.toFixed(2))}h`).join(' / '),
+      };
+      closeModal('edit-modal');
+      if (isSelf) applyRecordLocally(localRec);
+      toast('保存しています…');
+
+      // ② 裏でサーバーに保存
+      let updated;
+      try {
+        updated = await callGasSilent('saveAttendanceEdit', state.auth.id, state.auth.pin, payload);
+      } catch (e) {
+        // 失敗時：サーバーの状態に戻し、入力内容を残したまま修正画面を開き直す
+        if (isSelf) refreshAfterEdit(ym);
+        openEditModal(Object.assign({}, localRec, { staffName: titleText.replace(/^.*\(|\) の修正$/g, '') }));
+        setTimeout(() => toast('保存に失敗しました。もう一度保存してください'), 2500);
+        return;
       }
-      if (!document.getElementById('tab-history').classList.contains('hidden')) {
-        await loadMonthHistory();
+      toast('修正を保存しました');
+      if (isSelf && updated) {
+        applyRecordLocally(Object.assign({ projects: validProjs, projectText: localRec.projectText }, updated));
       }
+
+      // ③ 集計などを裏で取り直す（オーバーレイなし）
+      if (isSelf) refreshAfterEdit(ym);
       if (!document.getElementById('tab-admin').classList.contains('hidden')) {
         await loadAdminData();
         if (!document.getElementById('admin-detail-modal').classList.contains('hidden')) {
           openAdminDetail(payload.staffId);
         }
       }
+    }
+
+    async function refreshAfterEdit(ym) {
+      try {
+        const data = await callGasSilent('getMonthHistoryForUser', state.auth.id, state.auth.pin, ym);
+        miniCalCache[ym] = (data && data.records) || [];
+        if (monthHistoryYm() === ym) {
+          state.monthHistory = data;
+          state.monthHistoryYm = ym;
+          if (!document.getElementById('tab-history').classList.contains('hidden')) renderHistory();
+        }
+        renderMiniCal();
+        if (typeof saveStateCache === 'function') saveStateCache();
+      } catch (e) { /* 次回読み込み時に反映される */ }
     }
 
     // ==========================================
