@@ -296,6 +296,20 @@
       padding: 1px;
       pointer-events: none;
     }
+    .mini-cal-day.missing-proj::after {
+      content: '未';
+      position: absolute;
+      top: -5px;
+      right: -6px;
+      font-size: 0.48rem;
+      line-height: 1;
+      font-weight: 700;
+      color: #e3aaa4;
+      background: #fff;
+      border-radius: 2px;
+      padding: 1px;
+      pointer-events: none;
+    }
 
     .manual-box {
       padding: 4px 0;
@@ -1719,9 +1733,14 @@
           const isOff = dow === 0 || dow === 6 || !!holiday || leaveSet.has(dateStr);
           const missingOut = r && r.clockIn && !r.clockOut;
           const missingAll = !isOff && !(r && r.clockIn);
+          const hasProj = r && ((Array.isArray(r.projects) && r.projects.some(x => x.projectName && Number(x.hours) > 0)) ||
+            (r.projectText && String(r.projectText).trim() !== '' && String(r.projectText).trim() !== '-'));
           if (missingOut || missingAll) {
             classes.push('missing');
             titles.push(missingOut ? '退勤が未入力です' : '出退勤が未入力です');
+          } else if (r && r.clockIn && r.clockOut && !hasProj) {
+            classes.push('missing-proj');
+            titles.push('WORK LOG（プロジェクト別工数）が未入力です');
           }
         }
         if (dateStr <= todayStr) titles.push('クリックして修正');
