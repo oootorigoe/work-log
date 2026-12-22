@@ -1461,7 +1461,9 @@
     async function performLogin(id, pin, isAuto, isSilent) {
       try {
         const fn = isSilent ? callGasSilent : callGas;
+        const requestedAt = Date.now();
         const data = await fn('loginAndGetInitialData', id, pin, false);
+        if (data && data.monthHistory) mergeEditsInto(data.monthHistory.records, requestedAt, data.currentMonth);
         localStorage.setItem(STORAGE_KEY, JSON.stringify({ id, pin }));
         state.auth = { id, pin };
         state.user = data.user;
@@ -1473,6 +1475,7 @@
         state.lastProjects = data.lastProjects || [];
         state.monthHistory = data.monthHistory;
         state.monthHistoryYm = data.currentMonth || state.currentMonth;
+        if (data.monthHistory) miniCalCache[state.monthHistoryYm] = data.monthHistory.records || [];
         state.leaveSummary = data.leaveSummary;
         state.standardHours = data.standardHours || 8;
 
@@ -1617,26 +1620,59 @@
       renderMiniCal();
     }
 
-    // ミニカレンダー用：表示中の月の打刻記録（履歴タブの月切替に影響されないよう別にキャッシュ）
+    // ミニカレンダー用：履歴タブで別の月を表示中でも、カレンダーの月の記録を持っておくキャッシュ
     const miniCalCache = {};
     const miniCalLoading = {};
 
-    function getMiniCalRecords(ym) {
-      if (miniCalCache[ym]) return miniCalCache[ym];
-      if (state.monthHistory && Array.isArray(state.monthHistory.records) &&
-          (state.monthHistory.records.some(r => r.date && r.date.startsWith(ym + '-')) || ym === state.currentMonth && state.monthHistory.records.length === 0)) {
-        return state.monthHistory.records.filter(r => r.date && r.date.startsWith(ym + '-'));
+    // 修正の記録：保存前・保存直後にサーバーから古いデータが届いても、修正内容で上書きし直すために使う
+    const editLog = {}; // date -> { rec, pending, savedAt }
+    function mergeEditsInto(records, requestedAt, ym) {
+      if (!Array.isArray(records)) return records;
+      const now = Date.now();
+      Object.keys(editLog).forEach(date => {
+        const e = editLog[date];
+        if (!e.pending && now - e.savedAt > 5 * 60 * 1000) { delete editLog[date]; return; }
+        if (ym && date.slice(0, 7) !== ym) return;
+        // 保存中、またはこのデータの取得開始より後に保存された修正は、手元の内容を優先する
+        if (e.pending || (requestedAt && e.savedAt > requestedAt)) {
+          const i = records.findIndex(r => r.date === date);
+          if (i >= 0) records[i] = Object.assign({}, records[i], e.rec);
+          else if (ym) {
+            records.push(Object.assign({}, e.rec));
+            records.sort((a, b) => (a.date < b.date ? -1 : 1));
+          }
+        }
+      });
+      return records;
+    }
+
+    // 月のデータを受け取ったら、履歴タブ用とカレンダー用の両方を同じ内容にそろえる
+    function storeMonthData(ym, data, requestedAt) {
+      if (!data) return;
+      if (Array.isArray(data.records)) mergeEditsInto(data.records, requestedAt, ym);
+      miniCalCache[ym] = data.records || [];
+      if (monthHistoryYm() === ym || !state.monthHistory) {
+        state.monthHistory = data;
+        state.monthHistoryYm = ym;
       }
+    }
+
+    function getMiniCalRecords(ym) {
+      if (state.monthHistory && Array.isArray(state.monthHistory.records) && monthHistoryYm() === ym) {
+        return state.monthHistory.records;
+      }
+      if (miniCalCache[ym]) return miniCalCache[ym];
       return null;
     }
 
-    async function loadMiniCalMonth(ym, force) {
+    async function loadMiniCalMonth(ym, force, withOverlay) {
       if (!state.auth || miniCalLoading[ym]) return;
       if (!force && miniCalCache[ym]) return;
       miniCalLoading[ym] = true;
+      const requestedAt = Date.now();
       try {
-        const data = await callGas('getMonthHistoryForUser', state.auth.id, state.auth.pin, ym);
-        miniCalCache[ym] = (data && data.records) || [];
+        const data = await (withOverlay ? callGas : callGasSilent)('getMonthHistoryForUser', state.auth.id, state.auth.pin, ym);
+        miniCalCache[ym] = mergeEditsInto((data && data.records) || [], requestedAt, ym);
       } catch (e) {
         miniCalCache[ym] = miniCalCache[ym] || [];
       } finally {
@@ -1654,7 +1690,7 @@
       const ym = dateStr.slice(0, 7);
       let records = getMiniCalRecords(ym);
       if (records === null) {
-        await loadMiniCalMonth(ym, true);
+        await loadMiniCalMonth(ym, true, true);
         records = getMiniCalRecords(ym) || [];
       }
       const existing = records.find(r => r.date === dateStr);
@@ -1673,6 +1709,24 @@
         memo: '',
       });
     }
+
+    // 画面に戻ってきたとき（別の端末で直した場合など）、カレンダーの月を裏で取り直す
+    let _lastMonthSyncAt = Date.now();
+    async function syncMonthOnFocus() {
+      if (!state.auth || !state.user || document.hidden) return;
+      if (Date.now() - _lastMonthSyncAt < 60 * 1000) return;
+      _lastMonthSyncAt = Date.now();
+      const ym = (miniCalYear && miniCalMonth) ? `${miniCalYear}-${('0' + miniCalMonth).slice(-2)}` : state.currentMonth;
+      const requestedAt = Date.now();
+      try {
+        const data = await callGasSilent('getMonthHistoryForUser', state.auth.id, state.auth.pin, ym);
+        storeMonthData(ym, data, requestedAt);
+        if (monthHistoryYm() === ym && !document.getElementById('tab-history').classList.contains('hidden')) renderHistory();
+        renderMiniCal();
+      } catch (e) { /* 次回に再試行 */ }
+    }
+    document.addEventListener('visibilitychange', syncMonthOnFocus);
+    window.addEventListener('focus', syncMonthOnFocus);
 
     function renderMiniCal() {
       const titleEl = document.getElementById('mini-cal-title');
@@ -1820,7 +1874,13 @@
             state.todayRecord = rec;
             renderToday();
           }
-          if (state.monthHistory && state.monthHistory.records) {
+          if (state.monthHistory && state.monthHistory.records && monthHistoryYm() !== rec.date.slice(0, 7)) {
+            const c = miniCalCache[rec.date.slice(0, 7)];
+            if (c) {
+              const ci = c.findIndex(r => r.date === rec.date);
+              if (ci >= 0) c[ci] = Object.assign({}, c[ci], rec); else c.push(rec);
+            }
+          } else if (state.monthHistory && state.monthHistory.records) {
             const idx = state.monthHistory.records.findIndex(r => r.date === rec.date);
             if (idx >= 0) {
               rec.projectText = state.monthHistory.records[idx].projectText || '';
@@ -1840,6 +1900,7 @@
             });
             state.monthHistory.summary = { days, workMin, overtimeMin };
           }
+          renderMiniCal();
           saveStateCache();
         } catch (e) {
           state.todayRecord = prevRecord;
@@ -2123,9 +2184,14 @@
     async function loadMonthHistory() {
       const ym = document.getElementById('history-month').value;
       if (!ym) return;
-      state.monthHistory = await callGas('getMonthHistoryForUser', state.auth.id, state.auth.pin, ym);
+      const requestedAt = Date.now();
+      const data = await callGas('getMonthHistoryForUser', state.auth.id, state.auth.pin, ym);
+      mergeEditsInto(data && data.records, requestedAt, ym);
+      state.monthHistory = data;
       state.monthHistoryYm = ym;
+      miniCalCache[ym] = (data && data.records) || [];
       renderHistory();
+      renderMiniCal();
     }
 
     function getMonthProjectSummary(data) {
@@ -2435,9 +2501,10 @@
 
     // 修正の保存：先に画面へ反映し、サーバー保存と再取得は裏で行う（「通信中」で待たせない）
     function monthHistoryYm() {
+      if (state.monthHistoryYm) return state.monthHistoryYm;
       const recs = state.monthHistory && state.monthHistory.records;
       if (recs && recs.length && recs[0].date) return recs[0].date.slice(0, 7);
-      return state.monthHistoryYm || state.currentMonth;
+      return state.currentMonth;
     }
 
     function recalcMonthSummaryLocal(data) {
@@ -2460,7 +2527,7 @@
         upsert(state.monthHistory.records);
         recalcMonthSummaryLocal(state.monthHistory);
       }
-      if (miniCalCache[ym]) upsert(miniCalCache[ym]);
+      if (miniCalCache[ym] && !(state.monthHistory && miniCalCache[ym] === state.monthHistory.records)) upsert(miniCalCache[ym]);
       if (rec.date === state.today) {
         state.todayRecord = Object.assign({}, state.todayRecord || {}, rec);
         state.todayProjects = (rec.projects || []).map(x => ({ projectName: x.projectName, hours: Number(x.hours) }));
@@ -2515,7 +2582,10 @@
         projectText: validProjs.map(p => `${p.projectName}: ${Number(p.hours.toFixed(2))}h`).join(' / '),
       };
       closeModal('edit-modal');
-      if (isSelf) applyRecordLocally(localRec);
+      if (isSelf) {
+        editLog[payload.date] = { rec: localRec, pending: true, savedAt: 0 };
+        applyRecordLocally(localRec);
+      }
       toast('保存しています…');
 
       // ② 裏でサーバーに保存
@@ -2524,14 +2594,17 @@
         updated = await callGasSilent('saveAttendanceEdit', state.auth.id, state.auth.pin, payload);
       } catch (e) {
         // 失敗時：サーバーの状態に戻し、入力内容を残したまま修正画面を開き直す
+        delete editLog[payload.date];
         if (isSelf) refreshAfterEdit(ym);
         openEditModal(Object.assign({}, localRec, { staffName: titleText.replace(/^.*\(|\) の修正$/g, '') }));
         setTimeout(() => toast('保存に失敗しました。もう一度保存してください'), 2500);
         return;
       }
       toast('修正を保存しました');
-      if (isSelf && updated) {
-        applyRecordLocally(Object.assign({ projects: validProjs, projectText: localRec.projectText }, updated));
+      if (isSelf) {
+        const savedRec = updated ? Object.assign({ projects: validProjs, projectText: localRec.projectText }, updated) : localRec;
+        editLog[payload.date] = { rec: savedRec, pending: false, savedAt: Date.now() };
+        applyRecordLocally(savedRec);
       }
 
       // ③ 集計などを裏で取り直す（オーバーレイなし）
@@ -2546,13 +2619,10 @@
 
     async function refreshAfterEdit(ym) {
       try {
+        const requestedAt = Date.now();
         const data = await callGasSilent('getMonthHistoryForUser', state.auth.id, state.auth.pin, ym);
-        miniCalCache[ym] = (data && data.records) || [];
-        if (monthHistoryYm() === ym) {
-          state.monthHistory = data;
-          state.monthHistoryYm = ym;
-          if (!document.getElementById('tab-history').classList.contains('hidden')) renderHistory();
-        }
+        storeMonthData(ym, data, requestedAt);
+        if (monthHistoryYm() === ym && !document.getElementById('tab-history').classList.contains('hidden')) renderHistory();
         renderMiniCal();
         if (typeof saveStateCache === 'function') saveStateCache();
       } catch (e) { /* 次回読み込み時に反映される */ }
