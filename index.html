@@ -425,6 +425,8 @@
     .row { display: flex; gap: 10px; flex-wrap: wrap; }
     .col { flex: 1; min-width: 130px; }
 
+    .proj-row.invalid .proj-select:invalid,
+    .proj-row.invalid select.need { border-color: #b9382c !important; box-shadow: 0 0 0 1px #b9382c inset; }
     .proj-row {
       display: flex;
       align-items: center;
@@ -2406,6 +2408,17 @@
       return list;
     }
 
+    // 修正画面で新しい行に最初から入れておくプロジェクト（前回使ったもの）
+    function defaultEditProjectName() {
+      const active = new Set((state.projects || []).map(p => p.name));
+      const cands = [];
+      (state.todayProjects || []).forEach(p => cands.push(p.projectName));
+      (state.lastProjects || []).forEach(p => cands.push(p.projectName));
+      const recs = (state.monthHistory && state.monthHistory.records) || [];
+      recs.slice().reverse().forEach(r => parseProjectTextToList(r.projectText).forEach(p => cands.push(p.projectName)));
+      return cands.find(n => n && active.has(n)) || '';
+    }
+
     function addEditProjectRow(selectedName = '', hoursVal = '') {
       appendProjectRowEl(selectedName, hoursVal, 'edit-project-rows', 'proj-row edit-project-row', updateEditProjectDiff);
     }
@@ -2433,9 +2446,18 @@
 
     function updateEditProjectDiff() {
       let totalProj = 0;
-      document.querySelectorAll('#edit-project-rows .proj-hours').forEach(inp => {
-        const n = parseFloat(inp.value);
-        if (!isNaN(n)) totalProj += n;
+      let incomplete = 0;
+      document.querySelectorAll('#edit-project-rows .edit-project-row').forEach(row => {
+        const name = row.querySelector('.proj-select').value;
+        const n = parseFloat(row.querySelector('.proj-hours').value);
+        const hasH = !isNaN(n) && n > 0;
+        const autoBlank = row.dataset.auto === '1' && !hasH;
+        if (name && hasH) totalProj += n;
+        else if (!autoBlank && (name || hasH)) incomplete++;
+        if (row.classList.contains('invalid') && !((name && !hasH) || (!name && hasH))) {
+          row.classList.remove('invalid');
+          row.querySelectorAll('select').forEach(x => x.classList.remove('need'));
+        }
       });
       document.getElementById('edit-project-total-label').textContent = `合計 ${Number(totalProj.toFixed(2))} 時間`;
 
@@ -2450,6 +2472,11 @@
       }
       const hm = minToHM(calc.workMin);
       workEl.textContent = `実働 ${hm}（休憩 ${minToHM(calc.breakMin)}）`;
+      if (incomplete > 0) {
+        diffEl.textContent = 'プロジェクトと時間の両方を選んでください（片方だけの行は保存されません）';
+        diffEl.style.color = '#b9382c';
+        return;
+      }
       const diffMin = Math.round(totalProj * 60) - calc.workMin;
       const fmtDiff = m => m >= 60 ? `${Math.floor(m / 60)}時間${m % 60 ? (m % 60) + '分' : ''}` : `${m}分`;
       if (diffMin === 0) {
@@ -2492,7 +2519,12 @@
         if (projList.length > 0) {
           projList.forEach(p => addEditProjectRow(p.projectName, p.hours));
         } else {
-          addEditProjectRow('', '');
+          addEditProjectRow(defaultEditProjectName(), '');
+          const autoRow = document.querySelector('#edit-project-rows .edit-project-row:last-child');
+          if (autoRow) {
+            autoRow.dataset.auto = '1';
+            autoRow.querySelector('.proj-select').addEventListener('change', () => { delete autoRow.dataset.auto; });
+          }
         }
       }
       updateEditProjectDiff();
@@ -2540,6 +2572,22 @@
     }
 
     async function submitModalEdit() {
+      // プロジェクトか時間の片方だけの行があれば保存しない（以前は黙って捨てていた）
+      let bad = 0;
+      document.querySelectorAll('#edit-project-rows .edit-project-row').forEach(row => {
+        const sel = row.querySelector('.proj-select');
+        const hrs = row.querySelector('.proj-hours');
+        const hasH = parseFloat(hrs.value) > 0;
+        sel.classList.remove('need'); hrs.classList.remove('need'); row.classList.remove('invalid');
+        if (row.dataset.auto === '1' && !hasH) return; // 自動で入れただけの行は空行扱い
+        if (sel.value && !hasH) { hrs.classList.add('need'); row.classList.add('invalid'); bad++; }
+        if (!sel.value && hasH) { sel.classList.add('need'); row.classList.add('invalid'); bad++; }
+      });
+      if (bad) {
+        toast('プロジェクトと時間の両方を選んでください');
+        updateEditProjectDiff();
+        return;
+      }
       const projectItems = [];
       document.querySelectorAll('#edit-project-rows .edit-project-row').forEach(row => {
         const name = row.querySelector('.proj-select').value;
