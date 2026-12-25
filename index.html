@@ -919,16 +919,9 @@
           <input type="time" id="edit-out" class="form-control">
         </div>
       </div>
-      <div class="row">
-        <div class="col form-group">
-          <label>休憩1 開始</label>
-          <input type="time" id="edit-b1s" class="form-control">
-        </div>
-        <div class="col form-group">
-          <label>休憩1 終了</label>
-          <input type="time" id="edit-b1e" class="form-control">
-        </div>
-      </div>
+      <!-- 休憩の入力欄は非表示（既存の休憩記録は保存時に消えないよう値だけ保持） -->
+      <input type="hidden" id="edit-b1s">
+      <input type="hidden" id="edit-b1e">
       <div class="form-group">
         <label>メモ（遅刻・直行直帰など）</label>
         <input type="text" id="edit-memo" class="form-control" placeholder="例: 客先直行のため">
