@@ -423,6 +423,11 @@
       color: var(--text);
     }
     .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .time-select { display: flex; align-items: center; gap: 4px; width: 100%; }
+    .time-select select.form-control { flex: 1; min-width: 0; padding-left: 6px; padding-right: 4px; }
+    .time-select .sep { color: var(--muted); font-weight: 600; }
+    .time-select.compact { width: auto; }
+    .time-select.compact select.form-control { width: 62px; flex: none; }
     .col { flex: 1; min-width: 130px; }
 
     .proj-row.invalid .proj-select:invalid,
@@ -2423,6 +2428,19 @@
       appendProjectRowEl(selectedName, hoursVal, 'edit-project-rows', 'proj-row edit-project-row', updateEditProjectDiff);
     }
 
+    // 自動で入れた行の時間を、実働に一番近い選択肢（0.5時間刻み）に合わせる
+    function applyAutoHours() {
+      const hrs = document.querySelector('#edit-project-rows .proj-hours[data-auto-hours="1"]');
+      if (!hrs) return;
+      const calc = calcEditWorkMinutes();
+      if (!calc || calc.workMin <= 0) { hrs.value = ''; return; }
+      const opts = [...hrs.options].map(o => parseFloat(o.value)).filter(v => !isNaN(v));
+      const target = calc.workMin / 60;
+      let best = opts[0];
+      opts.forEach(v => { if (Math.abs(v - target) < Math.abs(best - target)) best = v; });
+      hrs.value = [...hrs.options].find(o => parseFloat(o.value) === best).value;
+    }
+
     // 修正モーダル：入力中の時刻から実働を計算（Code.gs の calcWorkMinutes と同じ規則）
     function calcEditWorkMinutes() {
       const v = id => document.getElementById(id).value;
@@ -2444,7 +2462,8 @@
       return { workMin: Math.max(0, total - breakMin), breakMin };
     }
 
-    function updateEditProjectDiff() {
+    function updateEditProjectDiff(e) {
+      if (e && e.target && /^edit-(in|out|b1s|b1e)$/.test(e.target.id)) applyAutoHours();
       let totalProj = 0;
       let incomplete = 0;
       document.querySelectorAll('#edit-project-rows .edit-project-row').forEach(row => {
@@ -2491,6 +2510,54 @@
       }
     }
 
+    // 時刻入力：ブラウザ標準の時計ピッカー（無限にループするスクロール）をやめ、「時」「分」のプルダウンにする。
+    // 元の <input type="time"> は隠して残し、値を同期するので、既存の処理（.value の読み書き）はそのまま動く。
+    function enhanceTimeInput(input) {
+      if (!input || input.dataset.enhanced) return;
+      input.dataset.enhanced = '1';
+      const wrap = document.createElement('div');
+      wrap.className = 'time-select' + (input.style.width ? ' compact' : '');
+      const hSel = document.createElement('select');
+      const mSel = document.createElement('select');
+      hSel.className = mSel.className = 'form-control';
+      hSel.setAttribute('aria-label', '時'); mSel.setAttribute('aria-label', '分');
+      hSel.innerHTML = '<option value="">--</option>' + Array.from({ length: 24 }, (_, h) => `<option value="${String(h).padStart(2, '0')}">${h}</option>`).join('');
+      mSel.innerHTML = '<option value="">--</option>' + Array.from({ length: 60 }, (_, m) => `<option value="${String(m).padStart(2, '0')}">${String(m).padStart(2, '0')}</option>`).join('');
+      const sep = document.createElement('span'); sep.className = 'sep'; sep.textContent = ':';
+      wrap.append(hSel, sep, mSel);
+      input.style.display = 'none';
+      input.after(wrap);
+
+      const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      const showValue = v => {
+        const m = /^(\d{1,2}):(\d{2})/.exec(v || '');
+        hSel.value = m ? m[1].padStart(2, '0') : '';
+        mSel.value = m ? m[2] : '';
+      };
+      // プログラムから .value を入れたときもプルダウンを合わせる
+      Object.defineProperty(input, 'value', {
+        get() { return desc.get.call(this); },
+        set(v) { desc.set.call(this, v); showValue(v); },
+        configurable: true,
+      });
+      const commit = (src) => {
+        let h = hSel.value, m = mSel.value;
+        if (src === 'h' && h && !m) { m = '00'; mSel.value = '00'; }
+        if (src === 'm' && m && !h) { h = ''; }
+        const v = (h && m) ? `${h}:${m}` : '';
+        desc.set.call(input, v);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      hSel.addEventListener('change', () => commit('h'));
+      mSel.addEventListener('change', () => commit('m'));
+      const syncDisabled = () => { hSel.disabled = mSel.disabled = input.disabled; };
+      new MutationObserver(syncDisabled).observe(input, { attributes: true, attributeFilter: ['disabled'] });
+      syncDisabled();
+      showValue(desc.get.call(input));
+    }
+    document.querySelectorAll('input[type="time"]').forEach(enhanceTimeInput);
+
     ['edit-in', 'edit-out', 'edit-b1s', 'edit-b1e'].forEach(id => {
       const el = document.getElementById(id);
       if (el) {
@@ -2503,8 +2570,10 @@
       document.getElementById('edit-modal-title').textContent = `${rec.date} (${rec.staffName}) の修正`;
       document.getElementById('edit-staff-id').value = rec.staffId;
       document.getElementById('edit-date').value = rec.date;
-      document.getElementById('edit-in').value = rec.clockIn || '';
-      document.getElementById('edit-out').value = rec.clockOut || '';
+      // 過去の日で空欄なら、出勤 9:00・退勤 18:00 を入れておく（今日は勤務中のことがあるので入れない）
+      const isPastDay = !state.today || rec.date < state.today;
+      document.getElementById('edit-in').value = rec.clockIn || (isPastDay ? '09:00' : '');
+      document.getElementById('edit-out').value = rec.clockOut || (isPastDay ? '18:00' : '');
       document.getElementById('edit-b1s').value = rec.break1Start || '';
       document.getElementById('edit-b1e').value = rec.break1End || '';
       document.getElementById('edit-memo').value = rec.memo || '';
@@ -2524,6 +2593,13 @@
           if (autoRow) {
             autoRow.dataset.auto = '1';
             autoRow.querySelector('.proj-select').addEventListener('change', () => { delete autoRow.dataset.auto; });
+            // 時間は実働に一番近い値を入れておく（自分で選び直すまでは、時刻の変更に合わせて追従）
+            const hrs = autoRow.querySelector('.proj-hours');
+            if (autoRow.querySelector('.proj-select').value) {
+              hrs.dataset.autoHours = '1';
+              hrs.addEventListener('change', () => { delete hrs.dataset.autoHours; });
+              applyAutoHours();
+            }
           }
         }
       }
