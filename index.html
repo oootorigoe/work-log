@@ -2563,10 +2563,10 @@
       document.getElementById('edit-modal-title').textContent = `${rec.date} (${rec.staffName}) の修正`;
       document.getElementById('edit-staff-id').value = rec.staffId;
       document.getElementById('edit-date').value = rec.date;
-      // 過去の日で空欄なら、出勤 9:00・退勤 18:00 を入れておく（今日は勤務中のことがあるので入れない）
+      // 過去の日で空欄なら、出勤 8:55・退勤 20:00 を入れておく（今日は勤務中のことがあるので入れない）
       const isPastDay = !state.today || rec.date < state.today;
-      document.getElementById('edit-in').value = rec.clockIn || (isPastDay ? '09:00' : '');
-      document.getElementById('edit-out').value = rec.clockOut || (isPastDay ? '18:00' : '');
+      document.getElementById('edit-in').value = rec.clockIn || (isPastDay ? '08:55' : '');
+      document.getElementById('edit-out').value = rec.clockOut || (isPastDay ? '20:00' : '');
       document.getElementById('edit-b1s').value = rec.break1Start || '';
       document.getElementById('edit-b1e').value = rec.break1End || '';
       document.getElementById('edit-memo').value = rec.memo || '';
